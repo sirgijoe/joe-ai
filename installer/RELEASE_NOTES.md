@@ -1,3 +1,22 @@
+## What's new in 2.3.2
+
+Fixes from an outside review of 2.3.1. Each one has a test that fails on 2.3.1.
+
+- **A portable Joe no longer carries your writing program's key.** Making a portable copy now blanks every
+  key Joe keeps in the vault, including the one for a password-protected writing program.
+- **Two missions queued in the same second both stay.** Before, the second one could replace the first
+  while both said they were queued.
+- **Connected apps are told when a mission was refused.** A bigger AI using Joe now sees a refusal as an
+  error instead of a success.
+- **Each phone has its own conversation.** A paired phone no longer sees what was said or attached on the PC.
+- **Summarize checks the writing program actually in use.** It refuses when that program is on another
+  computer, so the file really never leaves your PC.
+- **RESUME keeps FROM: items.** A task that takes its list from a task finished before the stop now gets
+  that list. If the saved list is gone, the task stops with a clear note instead of making things up.
+- **A part isn't written twice after a crash.** If Joe stopped right after writing a part, resuming no
+  longer adds that part again.
+- **Starting a mission while a run is wrapping up no longer loses it.**
+
 ## What's new in 2.3.1
 
 - **The UPDATE button works on more PCs.** When Python's own secure connection to GitHub fails (an
