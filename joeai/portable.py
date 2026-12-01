@@ -693,11 +693,9 @@ def portable_settings(settings) -> dict:
         d[head][key] = ""
     d["pandoc"] = ""
     d["schedule"]["enabled"] = False
-    d["mcp_key"] = ""                        # keys and the phone-ping topic stay off a drive that's easy to lose
-    d["web"]["ollama_key"] = ""
-    d["web"]["langsearch_key"] = ""
-    d["web"]["custom_key"] = ""
-    d["comfort"]["ntfy_topic"] = ""
+    from . import vault
+    for p in vault.SECRETS:                  # keys and the phone-ping topic stay off a drive that's easy to lose
+        vault._set(d, p, "")                 # (the vault's own list, so a new key can't be forgotten here)
     if d["ollama"]["url"].rstrip("/") == ollama_url():
         d["ollama"]["url"] = "http://127.0.0.1:11434"
     d["ui"]["welcomed"] = True

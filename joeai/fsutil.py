@@ -33,6 +33,25 @@ def atomic_write_text(path: Path, text: str) -> None:
         raise
 
 
+def write_new_text(path: Path, text: str) -> None:
+    """Write a file that must not be there yet: FileExistsError instead of replacing one (two
+    programs saving under the same name at the same moment can't lose either's work)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "x", encoding="utf-8", newline="\n") as f:
+        try:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        except BaseException:
+            f.close()
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            raise
+
+
 def atomic_append_text(path: Path, text: str) -> None:
     """Append by rewriting the whole file atomically (outputs are small)."""
     path = Path(path)

@@ -284,11 +284,11 @@ class Joe:
 
     def queue(self, text: str, name: str = "", tonight: bool = False) -> str:
         from .bigger import tidy
-        from .fsutil import atomic_write_text
+        from .fsutil import write_new_text
         from .mission import slug
         ok, msg = self.check(text)
         if not ok:
-            return msg + "\nNothing was queued. Fix the mission and try again."
+            return Refused(msg + "\nNothing was queued. Fix the mission and try again.")
         block = tidy(text)[0] or text
         if not name:
             from .mission import parse
@@ -297,8 +297,14 @@ class Joe:
         folder = self.sb.missions / ("Tonight" if tonight else "Queue")
         folder.mkdir(parents=True, exist_ok=True)
         stem = (slug(name) or "mission")[:40] + datetime.now().strftime("_%Y%m%d_%H%M%S")
-        target = folder / f"{stem}.txt"
-        atomic_write_text(target, block.strip() + "\n")
+        target, n = folder / f"{stem}.txt", 2
+        while True:                                 # two in the same second: _2, _3... never over the first
+            try:
+                write_new_text(target, block.strip() + "\n")
+                break
+            except FileExistsError:
+                target = folder / f"{stem}_{n}.txt"
+                n += 1
         if tonight:
             when = (f"at {self.s.schedule.time} tonight (night shift is on)" if self.s.schedule.enabled
                     else "when the night shift is turned on in Setup > Night shift and alerts")
@@ -372,7 +378,9 @@ class Joe:
         from . import shrink as sh
         from .doctor import resolve_text_model
         from .services import ServiceManager
-        if not sh.is_local(self.s.ollama.url):
+        from .textengines import engine_id, engine_url
+        cfg = self.s.ollama                        # the address the chosen writing program really uses
+        if not sh.is_local(cfg.url if engine_id(cfg) == "ollama" else engine_url(cfg)):
             return "Joe's model server isn't on this PC, so nothing was sent. Use joe_shrink instead."
         label, text = self._shrink_source(rel)
         sm = ServiceManager(self.s, log=lambda *_: None)
@@ -411,6 +419,8 @@ class Joe:
             lines.append(f"STYLE: {style}")
         lines.append("=== END ===")
         out = self.queue("\n".join(lines), folder or desc[:40])
+        if isinstance(out, Refused):
+            return out
         return out + ("" if style in NAMES or not style else f"\n(Style '{style}' isn't one of Joe's; he picks one.)")
 
     def list_tools(self) -> str:
@@ -552,6 +562,11 @@ class Joe:
 PROBLEM_DAYS = 7
 
 
+class Refused(str):
+    """A tool's answer when Joe did NOT do what was asked (a mission he wouldn't queue): the same
+    readable words, and the connected app is told it failed (isError) instead of "done"."""
+
+
 def _mission_files(folder: Path, max_age_s: float = 0) -> list[str]:
     """Mission files in a folder, oldest first; max_age_s > 0 leaves out older ones."""
     cut = time.time() - max_age_s if max_age_s else 0
@@ -623,7 +638,7 @@ def _handle(joe: Joe | None, msg: dict) -> dict | None:
         try:
             res = (joe or Joe()).call(p.get("name", ""), p.get("arguments") or {})
             content = res if isinstance(res, dict) else {"type": "text", "text": str(res)}
-            return ok({"content": [content], "isError": False})
+            return ok({"content": [content], "isError": isinstance(res, Refused)})
         except KeyError:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"Unknown tool: {p.get('name')}"}}
         except Exception as e:                       # noqa: BLE001 (report it, keep serving)

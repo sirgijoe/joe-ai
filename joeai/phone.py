@@ -107,6 +107,7 @@ class Phone:
         self._pair: dict = {}
         self._bad: list[float] = []
         self._plans: dict[str, str] = {}             # plans Joe made for a phone: id -> mission (newest last)
+        self._talks: dict[str, list[dict]] = {}      # each paired phone's own conversation (never the PC's)
         self.lock = threading.Lock()
 
     # -- life cycle -----------------------------------------------------------
@@ -283,20 +284,21 @@ class Phone:
             return None, "That file is too big to open on the phone. Open it on the PC (Files, F7)."
         return p, ""
 
-    def ask(self, text: str) -> dict:
+    def ask(self, text: str, device: str = "") -> dict:
         """The phone's box: reminders, lists, quick answers and stop happen right away; questions get
-        Joe's answer; work gets a plan the person can RUN IT from the phone."""
+        Joe's answer; work gets a plan the person can RUN IT from the phone.
+        device: the paired phone's id; each one has its own conversation, apart from the PC's."""
         text = (text or "").strip()[:2000]
         if not text:
             return {"ok": False, "error": "Type or say what you need."}
         from . import memory
         token = memory.ORIGIN.set("phone")              # memory notes only if Setup > Memory lets the phone
         try:
-            return self._ask(text)
+            return self._ask(text, device)
         finally:
             memory.ORIGIN.reset(token)
 
-    def _ask(self, text: str) -> dict:
+    def _ask(self, text: str, device: str = "") -> dict:
         from . import reminders, route
         rt = route.classify(text)
         if rt.get("kind") == "command":
@@ -337,7 +339,9 @@ class Phone:
         if rt.get("kind") == "unclear":
             return {"ok": True, "say": rt.get("say", "Try a few more words.")}
         if rt.get("kind") == "chat":
-            r = self.app.talk(text)
+            with self.lock:
+                history = self._talks.setdefault(device, [])
+            r = self.app.talk(text, history)
             return {"ok": bool(r.get("ok", True)), "say": r.get("say") or r.get("error") or "",
                     "error": r.get("error", "")}
         from .chat import busy_drawing
@@ -481,11 +485,12 @@ def make_handler(phone: Phone):
             b = self._body()
             if u.path == "/api/pair":
                 return self._json(phone.pair(str(b.get("code", "")), str(b.get("name", ""))))
-            if self._dev({}) is None:
+            dev = self._dev({})
+            if dev is None:
                 return
             try:
                 if u.path == "/api/ask":
-                    return self._json(phone.ask(str(b.get("text", ""))))
+                    return self._json(phone.ask(str(b.get("text", "")), str(dev.get("id", ""))))
                 if u.path == "/api/run":
                     return self._json(phone.run_plan(str(b.get("plan", ""))))
                 if u.path == "/api/stop":

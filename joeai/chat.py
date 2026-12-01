@@ -394,7 +394,8 @@ def prepare(app, history: list[dict], text: str, files: list[dict] | None = None
             return {"final": {"ok": True, "say": ab["text"], "mission": "", "raw": ab["text"]}}
     if pics:                                  # "make a mission for it" right after means these pictures
         app.talk_pics = ([f for f in pics if f.get("rel")], len(getattr(app, "chat_history", []) or []))
-    recent = [] if pics else _recent_pics(app, text)
+    mine = history is getattr(app, "chat_history", history)     # a phone's own conversation: not the PC's pictures
+    recent = [] if pics or not mine else _recent_pics(app, text)
     pm = picture_mission(app, text, pics or recent)
     if not pm and recent and re.search(r"\b(mission|plan|again|redo|do it|try)\b", text, re.I):
         before = next((h.get("content", "") for h in reversed(history or [])

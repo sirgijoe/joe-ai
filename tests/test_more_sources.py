@@ -164,8 +164,11 @@ def test_the_new_keys_are_protected_like_the_ollama_key():
     for p in (("web", "langsearch_key"), ("web", "custom_key")):
         assert p in vault.SECRETS and p in backup.KEY_PATHS
         assert ".".join(p) in config.KEEP_ON_RESET
-    text = (ROOT / "joeai" / "portable.py").read_text(encoding="utf-8")
-    assert 'd["web"]["langsearch_key"] = ""' in text and 'd["web"]["custom_key"] = ""' in text
+    from joeai import portable                         # a portable Joe blanks the vault's own list (2.3.2)
+    s = config.Settings()
+    s.web.langsearch_key = s.web.custom_key = "k"
+    d = portable.portable_settings(s)
+    assert d["web"]["langsearch_key"] == "" and d["web"]["custom_key"] == ""
 
 
 def test_setup_has_the_boxes_and_the_guide_explains_them():

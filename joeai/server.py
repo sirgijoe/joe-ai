@@ -377,6 +377,7 @@ class App:
             return chk
         mission = parse(text)
         if only is not None:
+            mission.finished = [j for j in mission.jobs if j.name not in set(only)]   # FROM: still finds these
             mission.jobs = [j for j in mission.jobs if j.name in set(only)]
             if not mission.jobs:
                 return {"ok": False, "error": "Nothing left to do in that mission."}
@@ -390,8 +391,10 @@ class App:
                  "text": ("Queued: " if self.running else "Started: ") + entry["label"],
                  "summary": describe_mod.plain_summary(chk)}, title=entry["label"])
             (self.sb.missions / "_last_mission.txt").write_text(text, encoding="utf-8")
-            if self.running and not getattr(self, "accepting", True):
-                self.thread.join(timeout=180)      # the run is wrapping up: let it finish, then start fresh
+            wait = self.thread if self.running and not getattr(self, "accepting", True) else None
+        if wait is not None:                       # the run is wrapping up: let it finish, then start fresh.
+            wait.join(timeout=180)                 # Not under the lock: its last steps need the lock themselves
+        with self.lock:
             if self.running and getattr(self, "accepting", True):
                 self.queue.append((text, mission, entry))
                 self.run_log.append(entry)
@@ -408,7 +411,8 @@ class App:
             self.accepting = True                  # the run thread still takes queued work
             self.run_started = time.time()
             self.parts_at_start = 0
-            self.thread = threading.Thread(target=self._work, daemon=False, name="joe-run")
+            self.run_no = getattr(self, "run_no", 0) + 1      # so an old run still wrapping up knows it isn't this one
+            self.thread = threading.Thread(target=self._work, args=(self.run_no,), daemon=False, name="joe-run")
             self.thread.start()
         time.sleep(0.2)                       # count parts already done (resume)
         if self.engine:
@@ -544,7 +548,9 @@ class App:
         self.log(f"Cleared {n} mission{'s' if n != 1 else ''} that were on hold (copies kept in Missions/Queue/done).")
         return {"ok": True, "cleared": n}
 
-    def _work(self) -> None:
+    def _work(self, run_no: int | None = None) -> None:
+        def mine() -> bool:                        # False: a newer run started while this one was wrapping up
+            return run_no is None or run_no == getattr(self, "run_no", run_no)
         self.left_for_tomorrow = 0
         self.left_labels: list[str] = []
         while True:
@@ -573,10 +579,14 @@ class App:
             self.chain.append((mission, states))
             entry["unfinished"] = [s.name for s in states if s.status != "done"]
             self._write_last_run()
+        if not mine():
+            return
         self.queue_finished = datetime.now().isoformat(timespec="seconds")
         self._write_last_run()
         stopped = self.stop.is_set()
         with self.lock:
+            if not mine():                         # the queue, the stop button and the rest are the new run's now
+                return
             if self.queue and stopped:
                 self._hold_queue()
             self.queue = []
@@ -1485,7 +1495,16 @@ class App:
         except OSError:
             pass
 
-    def talk(self, text: str) -> dict:
+    def talk(self, text: str, history: list[dict] | None = None) -> dict:
+        """history: a conversation of its own (each paired phone has one); None = this window's."""
+        if history is not None:                  # nothing said or attached on the PC goes to the model
+            r = chat_mod.reply(self, history, text)
+            if r.get("ok"):
+                history += [{"role": "user", "content": text},
+                            {"role": "assistant", "content": r.pop("raw", r["say"])}]
+                del history[:-20]
+                self.save_chat(text, r)
+            return r
         r = chat_mod.reply(self, self.chat_history, text)
         if r.get("ok"):
             self.chat_history += [{"role": "user", "content": text},

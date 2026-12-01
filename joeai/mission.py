@@ -123,6 +123,11 @@ class Mission:
     project: str
     rules: str
     jobs: list[Job]
+    finished: list[Job] = field(default_factory=list)   # resume: tasks already done, left out of jobs (FROM still finds them)
+
+    def named(self, name: str) -> Job | None:
+        """The task with this name: one to run, or one a resume left out because it had finished."""
+        return next((j for j in [*self.jobs, *self.finished] if j.name == name), None)
 
     def spec_hash(self, job: Job) -> str:
         j = asdict(job)
